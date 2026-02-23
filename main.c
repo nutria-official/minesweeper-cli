@@ -149,14 +149,14 @@ int dfs(cell* grid, struct position* pos) {
     searched_pos.x = pos->x;
     searched_pos.y = pos->y - 1;
     dfs(grid, &searched_pos);
-  } else if (!grid[pos->x][pos->y - 1]->is_bomb) {
+  } else if (!grid[pos->x][pos->y - 1]->is_bomb && pos->y - 1 >= 0) {
     grid[pos->x][pos->y - 1]->state = seen;
   }
   if (grid[pos->x - 1][pos->y]->surrounding_bombs == 0 && grid[pos->x - 1][pos->y]->state != seen && pos->x - 1 >= 0) {
     searched_pos.x = pos->x - 1;
     searched_pos.y = pos->y;
     dfs(grid, &searched_pos);
-  } else if (!grid[pos->x - 1][pos->y]->is_bomb) {
+  } else if (!grid[pos->x - 1][pos->y]->is_bomb && pos->x - 1 >= 0) {
     grid[pos->x - 1][pos->y]->state = seen;
   }
 
@@ -164,7 +164,7 @@ int dfs(cell* grid, struct position* pos) {
     searched_pos.x = pos->x + 1;
     searched_pos.y = pos->y;
     dfs(grid, &searched_pos);
-  } else if (!grid[pos->x + 1][pos->y]->is_bomb) {
+  } else if (!grid[pos->x + 1][pos->y]->is_bomb && pos->x + 1 < GRID_SIZE) {
     grid[pos->x + 1][pos->y]->state = seen;
   }
 
@@ -172,7 +172,7 @@ int dfs(cell* grid, struct position* pos) {
     searched_pos.x = pos->x;
     searched_pos.y = pos->y + 1;
     dfs(grid, &searched_pos);
-  } else if (!grid[pos->x][pos->y + 1]->is_bomb) {
+  } else if (!grid[pos->x][pos->y + 1]->is_bomb && pos->y + 1 < GRID_SIZE) {
     grid[pos->x][pos->y + 1]->state = seen;
   }
 
