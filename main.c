@@ -2,9 +2,9 @@
 #include <stdlib.h>
 #include <math.h>
 #include <stdbool.h>
-#include <termios.h>
-#include <unistd.h>
-
+#include <ncurses.h>
+#include <panel.h>
+#include <time.h>
 #define GRID_SIZE 16
 
 typedef enum states {
@@ -32,16 +32,28 @@ typedef enum scenes {
 
 void generate_map(cell* grid, const int *SEED);
 void update_cell(cell* grid, const int x, const int y);
-char getch();
-void draw_game(cell* grid, struct position* pos);
-void draw_end(cell* grid, struct position* pos);
+void draw_game(cell* grid, struct position* pos, WINDOW* board);
+void draw_end(cell* grid, struct position* pos, WINDOW* board);
 void update_player(cell* grid, struct position* pos, Scene *scene);
 void update_state(cell* grid, struct position* pos, Scene *scene);
-int dfs(cell* grid, struct position* pos);
+void dfs(cell* grid, const int x, const int y);
+void dfs_helper(cell* grid, const int x, const int y);
+void add_char_at(WINDOW* win, int x, int y, char input);
+
 
 int main() {
+  initscr();
+  cbreak();
+  noecho();
+  keypad(stdscr, TRUE);
+  curs_set(0);
+  int max_x;
+  int max_y;
+  int spacing = 3; // To make grid look square-ish.
+  getmaxyx(stdscr, max_y, max_x);
+  WINDOW* board = newwin(GRID_SIZE * 3, GRID_SIZE * spacing, max_y / 2 - GRID_SIZE / 2, max_x / 2 - GRID_SIZE * spacing / 2);
   Scene scene = game;
-  const int SEED = 67;
+  const int SEED = time(NULL);
   srand(SEED);
   cell map[GRID_SIZE][GRID_SIZE];
   struct position player_position;
@@ -52,10 +64,11 @@ int main() {
   while (1) {
     if (scene == game) {
       update_player(*map, &player_position, &scene);
-      draw_game(*map,&player_position);
+      draw_game(*map,&player_position, board);
     } else {
-      draw_end(*map, &player_position);
+      draw_end(*map, &player_position, board);
       update_player(*map, &player_position, &scene);
+      delwin(board);
     }
   }
   return 0;
@@ -75,28 +88,27 @@ void generate_map(cell* grid, const int *SEED) {
     for (int j = 0; j < GRID_SIZE; j++) {
       if (rand() % 10 - bomb_factor == 0) {
         grid[j][i]->is_bomb = true;
+        update_cell(grid, j, i - 1);
+        update_cell(grid, j + 1, i - 1);
         update_cell(grid,j + 1, i);
         update_cell(grid, j + 1, i + 1);
-        update_cell(grid, j + 1, i - 1);
-        update_cell(grid, j - 1, i);
-        update_cell(grid, j - 1, i + 1);
-        update_cell(grid, j - 1, i - 1);
         update_cell(grid, j, i + 1);
-        update_cell(grid, j, i - 1);
+        update_cell(grid, j - 1, i + 1);
+        update_cell(grid, j - 1, i);
+        update_cell(grid, j - 1, i - 1);
       }
     } 
   } 
 }
 
 void update_cell(cell* grid, const int x, const int y) {
-  if (x >= 0 && x <= GRID_SIZE - 1 && y >= 0 && y <= GRID_SIZE - 1) {
+  if (x >= 0 && x < GRID_SIZE && y >= 0 && y < GRID_SIZE) {
     grid[x][y]->surrounding_bombs++;
   }
 }
 
 void update_player(cell* grid, struct position *pos, Scene *scene) {
   char input = getch();
-  printf("%c\n", input);
   switch(input) {
     case 'h':
       if (pos->x > 0) {
@@ -137,107 +149,77 @@ void update_state(cell *grid, struct position* pos, Scene *scene) {
   if (grid[pos->x][pos->y]->is_bomb) {
     *scene = end; 
   } else if (grid[pos->x][pos->y]->surrounding_bombs == 0) {
-    dfs(grid, pos);
+    dfs(grid, pos->x, pos->y);
   }
   grid[pos->x][pos->y]->state = seen;   
 }
 
-int dfs(cell* grid, struct position* pos) {
-  grid[pos->x][pos->y]->state = seen;
-  struct position searched_pos;
-  if(grid[pos->x][pos->y - 1]->surrounding_bombs == 0 && grid[pos->x][pos->y - 1]->state != seen && pos->y - 1 >= 0) {
-    searched_pos.x = pos->x;
-    searched_pos.y = pos->y - 1;
-    dfs(grid, &searched_pos);
-  } else if (!grid[pos->x][pos->y - 1]->is_bomb && pos->y - 1 >= 0) {
-    grid[pos->x][pos->y - 1]->state = seen;
-  }
-  if (grid[pos->x - 1][pos->y]->surrounding_bombs == 0 && grid[pos->x - 1][pos->y]->state != seen && pos->x - 1 >= 0) {
-    searched_pos.x = pos->x - 1;
-    searched_pos.y = pos->y;
-    dfs(grid, &searched_pos);
-  } else if (!grid[pos->x - 1][pos->y]->is_bomb && pos->x - 1 >= 0) {
-    grid[pos->x - 1][pos->y]->state = seen;
-  }
-
-  if (grid[pos->x + 1][pos->y]->surrounding_bombs == 0 && grid[pos->x + 1][pos->y]->state != seen && pos->x + 1 < GRID_SIZE) {
-    searched_pos.x = pos->x + 1;
-    searched_pos.y = pos->y;
-    dfs(grid, &searched_pos);
-  } else if (!grid[pos->x + 1][pos->y]->is_bomb && pos->x + 1 < GRID_SIZE) {
-    grid[pos->x + 1][pos->y]->state = seen;
-  }
-
-  if (grid[pos->x][pos->y + 1]->surrounding_bombs == 0 && grid[pos->x][pos->y + 1]->state != seen && pos->y + 1 < GRID_SIZE) {
-    searched_pos.x = pos->x;
-    searched_pos.y = pos->y + 1;
-    dfs(grid, &searched_pos);
-  } else if (!grid[pos->x][pos->y + 1]->is_bomb && pos->y + 1 < GRID_SIZE) {
-    grid[pos->x][pos->y + 1]->state = seen;
-  }
-
-  return 0;
+void dfs(cell* grid, const int x, const int y) {
+  grid[x][y]->state = seen;
+  dfs_helper(grid, x,y - 1);
+  dfs_helper(grid, x + 1, y - 1);
+  dfs_helper(grid, x + 1, y);
+  dfs_helper(grid, x + 1, y + 1);
+  dfs_helper(grid, x, y + 1);
+  dfs_helper(grid, x - 1, y + 1);
+  dfs_helper(grid, x - 1, y);
+  dfs_helper(grid, x - 1, y - 1);
 }
 
-void draw_game(cell* grid, struct position* pos) {
+void dfs_helper(cell* grid, const int x, const int y) {
+  if (x >= 0 && x < GRID_SIZE && y >= 0 && y < GRID_SIZE ) {
+    if (grid[x][y]->surrounding_bombs == 0 && grid[x][y]->state != seen) {
+      grid[x][y]->state = seen;
+      dfs(grid, x, y);
+    } else if (grid[x][y]->is_bomb == false && grid[x][y]->state != seen) {
+      grid[x][y]->state = seen;
+    }
+  }
+}
+
+void draw_game(cell* grid, struct position* pos, WINDOW* board) {
   for (int i = 0; i < GRID_SIZE; i++) {
     for (int j = 0; j < GRID_SIZE; j++) {
       if (grid[j][i]->state == flagged) {
-        printf("f  ");
+        add_char_at(board, j, i, 'f');
       } else if (grid[j][i]->state == seen) {
         if (j == pos->x && i == pos->y) {
           if(grid[pos->x][pos->y]->is_bomb) {
-            printf("*  ");
+            add_char_at(board, j, i, '*');
           } else {
-            printf("p  ");
+            add_char_at(board, j, i, 'p');
           }
         } else {
-          printf("%d  ", grid[j][i]->surrounding_bombs);
+          add_char_at(board, j, i, grid[j][i]->surrounding_bombs + '0');
         }
       } else {
         if (j == pos->x && i == pos->y) {
-          printf("p  ");
+          add_char_at(board, j, i, 'p');
         } else {
-          printf("   ");
+          add_char_at(board, j, i, ' ');
         }
       } 
     }
-    printf("\n");
   } 
+  wrefresh(board);
 }
 
-void draw_end(cell* grid, struct position* pos) {
+void add_char_at(WINDOW* win, int x, int y, char input) {
+  x *= 3;
+  mvwprintw(win, y, x, "%c  ", input);
+}
+
+void draw_end(cell* grid, struct position* pos, WINDOW* board) {
   for (int i = 0; i < GRID_SIZE; i++) {
     for (int j = 0; j < GRID_SIZE; j++) {
       if(grid[j][i]->is_bomb) {
-        printf("*  ");
+        add_char_at(board, j, i, '*');
       } else {
-        printf("   ");
+        add_char_at(board, j, i, ' ');
       }
     }
-    printf("\n");
   }
+  wrefresh(board);
 }
-
-char getch() {
-  char buf = 0;
-  struct termios old = {0};
-  if (tcgetattr(0, &old) < 0)
-          perror("tcsetattr()");
-  old.c_lflag &= ~ICANON;
-  old.c_lflag &= ~ECHO;
-  old.c_cc[VMIN] = 1;
-  old.c_cc[VTIME] = 0;
-  if (tcsetattr(0, TCSANOW, &old) < 0)
-          perror("tcsetattr ICANON");
-  if (read(0, &buf, 1) < 0)
-          perror ("read()");
-  old.c_lflag |= ICANON;
-  old.c_lflag |= ECHO;
-  if (tcsetattr(0, TCSADRAIN, &old) < 0)
-          perror ("tcsetattr ~ICANON");
-  return (buf);
-}
-
 
 
