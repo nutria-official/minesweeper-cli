@@ -1,45 +1,4 @@
-#include <stdio.h>
-#include <stdlib.h>
-#include <math.h>
-#include <stdbool.h>
-#include <ncurses.h>
-#include <panel.h>
-#include <time.h>
-#define GRID_SIZE 16
-
-typedef enum states {
-  seen,
-  hidden,
-  flagged,
-} state;
-
-typedef struct cells {
-  bool is_bomb;
-  state state;
-  int surrounding_bombs;
-} cell[GRID_SIZE][GRID_SIZE];
-
-struct position {
-  int x;
-  int y;
-};
-
-typedef enum scenes {
-  menu,
-  game,
-  end,
-} Scene;
-
-void generate_map(cell* grid, const int *SEED);
-void update_cell(cell* grid, const int x, const int y);
-void draw_game(cell* grid, struct position* pos, WINDOW* board);
-void draw_end(cell* grid, struct position* pos, WINDOW* board);
-void update_player(cell* grid, struct position* pos, Scene *scene);
-void update_state(cell* grid, struct position* pos, Scene *scene);
-void dfs(cell* grid, const int x, const int y);
-void dfs_helper(cell* grid, const int x, const int y);
-void add_char_at(WINDOW* win, int x, int y, char input);
-
+#include "main.h"
 
 int main() {
   initscr();
@@ -49,9 +8,17 @@ int main() {
   curs_set(0);
   int max_x;
   int max_y;
-  int spacing = 3; // To make grid look square-ish.
+  int spacing = 2; // To make grid look square-ish.
   getmaxyx(stdscr, max_y, max_x);
-  WINDOW* board = newwin(GRID_SIZE * 3, GRID_SIZE * spacing, max_y / 2 - GRID_SIZE / 2, max_x / 2 - GRID_SIZE * spacing / 2);
+  WINDOW* board = newwin(GRID_SIZE, GRID_SIZE * spacing, max_y / 2 - GRID_SIZE / 2, max_x / 2 - GRID_SIZE * spacing / 2);
+  box(board, 0, 0);
+  start_color();
+  use_default_colors();
+  init_pair(1, COLOR_RED, COLOR_BLACK);
+  init_pair(2, COLOR_GREEN, COLOR_BLACK);
+  init_pair(3, COLOR_YELLOW, COLOR_BLACK);
+  init_pair(4, COLOR_WHITE, COLOR_BLACK);
+  init_pair(5, COLOR_BLACK, COLOR_BLACK);
   Scene scene = game;
   const int SEED = time(NULL);
   srand(SEED);
@@ -90,7 +57,7 @@ void generate_map(cell* grid, const int *SEED) {
         grid[j][i]->is_bomb = true;
         update_cell(grid, j, i - 1);
         update_cell(grid, j + 1, i - 1);
-        update_cell(grid,j + 1, i);
+        update_cell(grid, j + 1, i);
         update_cell(grid, j + 1, i + 1);
         update_cell(grid, j, i + 1);
         update_cell(grid, j - 1, i + 1);
@@ -133,8 +100,10 @@ void update_player(cell* grid, struct position *pos, Scene *scene) {
     case 'f':
       if (grid[pos->x][pos->y]->state != seen && grid[pos->x][pos->y]->state != flagged) {
         grid[pos->x][pos->y]->state = flagged;
+        grid[pos->x][pos->y]->symbol = 'f';
       } else if (grid[pos->x][pos->y]->state == flagged) {
         grid[pos->x][pos->y]->state = hidden;
+        grid[pos->x][pos->y]->symbol = ' ';
       }
       break;
     case ' ':
@@ -152,10 +121,12 @@ void update_state(cell *grid, struct position* pos, Scene *scene) {
     dfs(grid, pos->x, pos->y);
   }
   grid[pos->x][pos->y]->state = seen;   
+  grid[pos->x][pos->y]->symbol = '0' + grid[pos->x][pos->y]->surrounding_bombs; // Translating numbers into letters.
 }
 
 void dfs(cell* grid, const int x, const int y) {
   grid[x][y]->state = seen;
+  grid[x][y]->symbol = '0' + grid[x][y]->surrounding_bombs;
   dfs_helper(grid, x,y - 1);
   dfs_helper(grid, x + 1, y - 1);
   dfs_helper(grid, x + 1, y);
@@ -170,9 +141,11 @@ void dfs_helper(cell* grid, const int x, const int y) {
   if (x >= 0 && x < GRID_SIZE && y >= 0 && y < GRID_SIZE ) {
     if (grid[x][y]->surrounding_bombs == 0 && grid[x][y]->state != seen) {
       grid[x][y]->state = seen;
+      grid[x][y]->symbol = '0';
       dfs(grid, x, y);
-    } else if (grid[x][y]->is_bomb == false && grid[x][y]->state != seen) {
+    } else if (/*grid[x][y]->is_bomb == false &&*/ grid[x][y]->state != seen) {
       grid[x][y]->state = seen;
+      grid[x][y]->symbol = '0' + grid[x][y]->surrounding_bombs;
     }
   }
 }
@@ -180,23 +153,42 @@ void dfs_helper(cell* grid, const int x, const int y) {
 void draw_game(cell* grid, struct position* pos, WINDOW* board) {
   for (int i = 0; i < GRID_SIZE; i++) {
     for (int j = 0; j < GRID_SIZE; j++) {
+      if (j == pos->x && i == pos->y) {
+        add_char_at(board, j - 1, i, '[');
+        add_char_at(board, j + 1, i, ']');
+      }
+      add_char_at(board, j, i, grid[j][i]->symbol);
+
+
       if (grid[j][i]->state == flagged) {
+        attron(COLOR_PAIR(1));
         add_char_at(board, j, i, 'f');
+        attroff(COLOR_PAIR(1));
       } else if (grid[j][i]->state == seen) {
         if (j == pos->x && i == pos->y) {
           if(grid[pos->x][pos->y]->is_bomb) {
+            attron(COLOR_PAIR(4));
             add_char_at(board, j, i, '*');
+            attroff(COLOR_PAIR(4));
           } else {
+            attron(COLOR_PAIR(3));
             add_char_at(board, j, i, 'p');
+            attroff(COLOR_PAIR(3));
           }
         } else {
+          attron(COLOR_PAIR(2));
           add_char_at(board, j, i, grid[j][i]->surrounding_bombs + '0');
+          attroff(COLOR_PAIR(2));
         }
       } else {
         if (j == pos->x && i == pos->y) {
+          attron(COLOR_PAIR(3));
           add_char_at(board, j, i, 'p');
+          attroff(COLOR_PAIR(3));
         } else {
+          attron(COLOR_PAIR(5));
           add_char_at(board, j, i, ' ');
+          attroff(COLOR_PAIR(5));
         }
       } 
     }
@@ -205,8 +197,8 @@ void draw_game(cell* grid, struct position* pos, WINDOW* board) {
 }
 
 void add_char_at(WINDOW* win, int x, int y, char input) {
-  x *= 3;
-  mvwprintw(win, y, x, "%c  ", input);
+  x *= 2;
+  mvwaddch(win, y, x, input);
 }
 
 void draw_end(cell* grid, struct position* pos, WINDOW* board) {
